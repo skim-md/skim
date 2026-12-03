@@ -28,7 +28,9 @@ function loadMermaid() {
     mermaidPromise = import(chrome.runtime.getURL('dist/mermaid.bundle.js')).then((mod) => {
       const mermaid = mod.default;
       const light = document.documentElement.getAttribute('data-theme') === 'light';
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: light ? 'default' : 'dark' });
+      // suppressErrorRendering: a failed diagram keeps its source block; without it mermaid
+      // also leaves a "Syntax error" bomb SVG at the end of <body>.
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: light ? 'default' : 'dark' });
       return mermaid;
     });
   }
@@ -53,7 +55,10 @@ export async function renderMermaidBlocks(article) {
       addMermaidControls(holder);
       code.closest('pre').replaceWith(holder);
       rendered++;
-    } catch { /* leave source visible */ }
+    } catch (e) {
+      // Leave the source visible, but say why: mermaid's message names the line.
+      console.warn('Skim: mermaid diagram failed to render', e);
+    }
   }
   return rendered;
 }

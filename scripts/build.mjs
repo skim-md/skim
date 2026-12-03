@@ -1,6 +1,6 @@
 // Build step: copy KaTeX assets into vendor/ and bundle the content script.
 import { build } from 'esbuild';
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -50,6 +50,22 @@ async function vendorFonts() {
   console.log('vendored: ui webfonts + fonts.css');
 }
 
+// lodash (inside mermaid's layout code) finds the global object with
+// Function('return this')() when self.Object !== Object, which is always true in a
+// Firefox content script. The extension CSP blocks Function(), so flowcharts failed
+// there. globalThis is the same object and needs no eval.
+const noFunctionEval = {
+  name: 'no-function-eval',
+  setup(b) {
+    b.onLoad({ filter: /node_modules[\\/].*\.m?js$/ }, async (args) => {
+      const src = await readFile(args.path, 'utf8');
+      if (!src.includes('return this')) return undefined;
+      const out = src.replace(/Function\(\s*(['"])return this\1\s*\)\(\)/g, 'globalThis');
+      return out === src ? undefined : { contents: out, loader: 'js' };
+    });
+  },
+};
+
 async function bundle() {
   await mkdir(r('dist'), { recursive: true });
   const entries = [
@@ -62,6 +78,7 @@ async function bundle() {
     await build({
       entryPoints: [r(e.entry)], bundle: true, format: e.format, platform: 'browser',
       target: ['chrome110'], outfile: r(e.out), legalComments: 'none', minify: e.minify ?? true, logLevel: 'info',
+      plugins: [noFunctionEval],
     });
     console.log(`bundled: ${e.out}`);
   }

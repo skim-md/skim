@@ -2265,3 +2265,13 @@ test('list items that open with a block are tagged so the bullet is not stranded
   assert.match(renderMarkdown('* ```\n  x\n  ```\n'), /<li class="skim-li-block"><pre/);
   assert.match(renderMarkdown('* > quote\n'), /<li class="skim-li-block"><blockquote/);
 });
+
+// --- extension CSP ------------------------------------------------------
+// The extension CSP blocks eval. In a Firefox content script lodash falls back to
+// Function('return this')(), so the build replaces it; a leftover breaks flowcharts.
+test('built bundles never call Function() or eval()', async () => {
+  for (const name of ['content', 'mermaid', 'onboarding', 'folder']) {
+    const js = await readFile(new URL(`../dist/${name}.bundle.js`, import.meta.url), 'utf8');
+    assert.doesNotMatch(js, /(^|[^\w$.])(Function|eval)\(/, `dist/${name}.bundle.js`);
+  }
+});

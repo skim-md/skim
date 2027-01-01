@@ -1,6 +1,6 @@
 // Build step: copy KaTeX assets into vendor/ and bundle the content script.
 import { build } from 'esbuild';
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -50,6 +50,18 @@ async function vendorFonts() {
   console.log('vendored: ui webfonts + fonts.css');
 }
 
+// Extension pages and content scripts may not evaluate strings as code. lodash,
+// inside mermaid's layout code, still looks up the global object with
+// Function("return this")() whenever `self.Object === Object` is false, which is
+// the case in a Firefox content script: every flowchart failed there. Spell it
+// globalThis instead, and fail the build if any other eval gets in.
+async function dropEval(file) {
+  const js = (await readFile(file, 'utf8')).replace(/\bFunction\((["'`])return this\1\)\(\)/g, 'globalThis');
+  const left = js.match(/(?<![\w$.])(?:Function|eval)\(.{0,40}/);
+  if (left) throw new Error(`${file} evaluates a string as code: ${left[0]}`);
+  await writeFile(file, js);
+}
+
 async function bundle() {
   await mkdir(r('dist'), { recursive: true });
   const entries = [
@@ -63,6 +75,7 @@ async function bundle() {
       entryPoints: [r(e.entry)], bundle: true, format: e.format, platform: 'browser',
       target: ['chrome110'], outfile: r(e.out), legalComments: 'none', minify: e.minify ?? true, logLevel: 'info',
     });
+    await dropEval(r(e.out));
     console.log(`bundled: ${e.out}`);
   }
 }

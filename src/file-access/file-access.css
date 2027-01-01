@@ -13,6 +13,10 @@ h1 { font-size: 22px; font-weight: 600; line-height: 1.4; margin: 0 0 28px; }
 .toggle.on { background: #7aa2ff; }
 .toggle.on .knob { transform: translateX(18px); }
 
+/* Firefox's switch is out of our reach, so there we spell out the way to it. */
+ol { margin: 0 auto 18px; max-width: 460px; padding-left: 22px; }
+ol:empty { display: none; }
+
 .status { color: #9aa3b8; font-size: 14px; min-height: 1.5em; }
 .status.ok { color: #4ade80; font-weight: 600; }
 

@@ -28,11 +28,10 @@ export function collectHeadings(article) {
     if (custom) { h.id = custom; used.add(custom); }
     else if (!h.id) h.id = slugify(h.textContent, used);
     else used.add(h.id);
-    // Capture the rendered HTML too (it holds KaTeX math) so the TOC can show
-    // math instead of textContent's garbled MathML+HTML concatenation. Safe to
-    // reuse: this is already-sanitized article markup, captured before copy
-    // buttons are attached.
-    entries.push({ level: Number(h.tagName[1]), text: h.textContent, id: h.id, html: h.innerHTML });
+    // Keep a copy of the rendered heading too (it holds KaTeX math) so the TOC
+    // can show math instead of textContent's garbled MathML+HTML concatenation.
+    // A node, not an HTML string: sanitized markup should not be parsed twice.
+    entries.push({ level: Number(h.tagName[1]), text: h.textContent, id: h.id, node: h.cloneNode(true) });
   });
   return entries;
 }
@@ -58,15 +57,14 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-// Fill a TOC link. Headings with math get their rendered KaTeX cloned in (with
-// any nested <a> unwrapped, since a link can't contain a link); the common
-// math-free case stays plain text.
-function setTocLinkContent(link, h) {
-  if (h.html && h.html.includes('skim-math')) {
-    const tmp = el('span');
-    tmp.innerHTML = h.html;
-    tmp.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
-    link.append(...tmp.childNodes);
+// Fill a TOC link (here and in the print outline). Headings with math get their
+// rendered KaTeX cloned in (with any nested <a> unwrapped, since a link can't
+// contain a link); the common math-free case stays plain text.
+export function setTocLinkContent(link, h) {
+  if (h.node?.querySelector('.skim-math')) {
+    const copy = h.node.cloneNode(true);
+    copy.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
+    link.append(...copy.childNodes);
   } else {
     link.textContent = h.text;
   }
@@ -306,6 +304,16 @@ export function buildPaletteControl(settings) {
 // Persisted via settings.js and reflected on <html data-skim-density>.
 export function applyDensity(density) {
   document.documentElement.setAttribute('data-skim-density', density);
+}
+
+// Prose typeface and heading style, both chosen in the popup or on the options
+// page. The defaults are skim.css as written, so only the alternative is marked
+// on <html>. Code stays in the mono face either way.
+export function applyFont(font) {
+  document.documentElement.toggleAttribute('data-skim-sans', font === 'sans');
+}
+export function applyHeadings(headings) {
+  document.documentElement.toggleAttribute('data-skim-plain-headings', headings === 'plain');
 }
 
 // PDF export margin: none | narrow | normal | wide. Reflected on

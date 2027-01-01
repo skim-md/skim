@@ -4,6 +4,8 @@
 export const DEFAULTS = {
   theme: 'dark',      // 'dark' | 'light' (base brightness)
   scheme: 'none',     // 'none' | 'grape' | 'rose' | 'ocean' | 'sunset' | 'forest' | 'mono' (color vibe)
+  font: 'serif',      // 'serif' | 'sans' (prose typeface; sans is the system UI font)
+  headings: 'glow',   // 'glow' (## marks, title bar) | 'plain'
   density: 'normal',  // 'normal' | 'big'
   printMargin: 'narrow', // PDF export page margin: 'none' | 'narrow' | 'normal' | 'wide'
   readingZoom: 0,     // 0 = off; otherwise a browser zoom factor, e.g. 1.5
@@ -41,16 +43,17 @@ export function onSettingsChanged(listener) {
 }
 
 // One-time migration of the beta's per-origin localStorage settings. Runs in
-// the content script; each origin visited migrates its own legacy values, but
-// existing sync values always win.
+// the content script, on local files only: on a website, localStorage belongs to
+// whoever serves the page, who could plant values for us to sync. Existing sync
+// values always win.
 //
 // The shipped beta (before the Glow -> Skim rebrand) wrote `glow-md-theme` /
 // `glow-md-density`; that's the real legacy data readers may still have. The
 // `skim-md-*` names never shipped as the *source* of truth but are read too
 // (and migrated) in case anything wrote them during the rebrand window.
 // `glow-md-*` wins when both are present.
-export async function migrateLocalSettings() {
-  if (!hasSync()) return;
+export async function migrateLocalSettings(protocol = location.protocol) {
+  if (!hasSync() || protocol !== 'file:') return;
   let theme = null, density = null;
   try {
     theme = localStorage.getItem('glow-md-theme') ?? localStorage.getItem('skim-md-theme');

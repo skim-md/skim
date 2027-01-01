@@ -28,7 +28,12 @@ function loadMermaid() {
     mermaidPromise = import(chrome.runtime.getURL('dist/mermaid.bundle.js')).then((mod) => {
       const mermaid = mod.default;
       const light = document.documentElement.getAttribute('data-theme') === 'light';
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: light ? 'default' : 'dark' });
+      // suppressErrorRendering: on a bad diagram we keep the source in place, and
+      // mermaid would otherwise also leave its "Syntax error" drawing in <body>.
+      mermaid.initialize({
+        startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
+        theme: light ? 'default' : 'dark',
+      });
       return mermaid;
     });
   }
@@ -53,7 +58,11 @@ export async function renderMermaidBlocks(article) {
       addMermaidControls(holder);
       code.closest('pre').replaceWith(holder);
       rendered++;
-    } catch { /* leave source visible */ }
+    } catch (e) {
+      // Leave the source visible. Logged at debug level: it is usually a typo in
+      // the document, and Chrome lists warnings on the extension's Errors page.
+      console.debug('Skim: mermaid diagram not rendered', e);
+    }
   }
   return rendered;
 }

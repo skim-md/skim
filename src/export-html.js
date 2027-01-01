@@ -62,6 +62,19 @@ function safeFilename(title) {
   return (base || 'document') + '.html';
 }
 
+// The exported page is a document, not an app: no scripts, frames, forms or
+// fetches. Pictures and media still load from wherever the document points
+// (including files next to it), but are not told which page asked.
+const EXPORT_CSP = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  'font-src data:',
+  'img-src * data: blob: file:',
+  'media-src * data: blob: file:',
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
 // Build the standalone HTML string for the current document.
 export async function buildStandaloneHtml(article) {
   const main = article.closest('.skim-main') || article;
@@ -94,12 +107,15 @@ export async function buildStandaloneHtml(article) {
     .map((name) => [name, root.getAttribute(name)])
     .filter(([, value]) => value)
     .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
+    .concat(['data-skim-sans', 'data-skim-plain-headings'].filter((n) => root.hasAttribute(n)).map((n) => ` ${n}`))
     .join('');
 
   return `<!doctype html>
 <html lang="${escapeHtml(root.lang || 'en')}" data-skim-md="1" data-theme="${escapeHtml(theme)}"${carried}>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Skim markdown viewer">
 <title>${escapeHtml(title)}</title>

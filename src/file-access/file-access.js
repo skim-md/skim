@@ -3,8 +3,8 @@
 // file URLs" is off. The hash carries the originating tab (#tab=<id>) so that
 // the moment access is granted we reload that file and close this tab,
 // one better than asking the user to reload it themselves.
-import { isFileAccessAllowed } from '../file-access-check.js';
-import { isFirefox, requestFileAccess } from '../browser-env.js';
+import { isFileAccessAllowed, needsFirefoxFileSwitch } from '../file-access-check.js';
+import { fillFirefoxFileSteps, isFirefox, requestFileAccess } from '../browser-env.js';
 
 const params = new URLSearchParams(location.hash.slice(1));
 const sourceTabId = Number(params.get('tab'));
@@ -40,13 +40,21 @@ function watchAccess() {
   tick();
 }
 
-// Firefox: no switch to show. The same button raises Firefox's permission
-// prompt, and the watcher below picks up the grant.
+// Firefox: the same button raises Firefox's permission prompt, and the watcher
+// below picks up the grant. Since Firefox 153 there is a switch to flip too,
+// which we can only give directions to.
 if (isFirefox()) {
   document.querySelector('h1').textContent = 'To read local markdown files with Skim, allow it to read files on your computer. This file then reloads by itself.';
   document.querySelector('.toggle-row span').textContent = 'Access your data for file:///*';
   document.getElementById('status').textContent = 'Waiting for your OK…';
   document.getElementById('open-settings').textContent = 'Allow local files';
+  needsFirefoxFileSwitch().then((needed) => {
+    if (!needed) return;
+    document.querySelector('.toggle-row span').textContent = 'Access local files on your computer';
+    document.getElementById('status').textContent = 'Waiting for the switch to be flipped…';
+    document.getElementById('open-settings').hidden = true;
+    fillFirefoxFileSteps(document.getElementById('steps'));
+  });
 }
 
 document.getElementById('open-settings').addEventListener('click', () => { requestFileAccess(); });

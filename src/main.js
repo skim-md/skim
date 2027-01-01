@@ -37,6 +37,8 @@ import {
   applyTheme,
   applyScheme,
   applyDensity,
+  applyFont,
+  applyHeadings,
   applyZen,
   applyPrintMargin,
 } from './ui.js';
@@ -184,6 +186,8 @@ function render(detected, settings) {
   applyTheme(settings.theme);
   applyScheme(settings.scheme);
   applyDensity(settings.density);
+  applyFont(settings.font);
+  applyHeadings(settings.headings);
   applyZen(settings.zen);
   applyPrintMargin(settings.printMargin);
 
@@ -276,6 +280,8 @@ function render(detected, settings) {
     if (patch.theme) { applyTheme(patch.theme); themeToggle.skimSync?.(); }
     if (patch.scheme) { applyScheme(patch.scheme); paletteControl.skimSync?.(); }
     if (patch.density) { applyDensity(patch.density); paddingControl.skimSync?.(); }
+    if (patch.font) applyFont(patch.font);
+    if (patch.headings) applyHeadings(patch.headings);
     if (patch.zen !== undefined) { applyZen(patch.zen); zenControl.skimSync?.(); }
     if (patch.printMargin) { applyPrintMargin(patch.printMargin); exportControl.skimSync?.(); }
   });

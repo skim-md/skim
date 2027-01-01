@@ -10,3 +10,4 @@ h1 { display: flex; align-items: center; gap: 10px; }
 button.primary { font: inherit; background: #7aa2ff; border: 0; border-radius: 8px; padding: 8px 14px; color: #0d1017; font-weight: 600; cursor: pointer; }
 .hint { color: #9aa3b8; font-size: 14px; }
 #demo { border: 1px solid #262b38; border-radius: 12px; padding: 8px 20px; }
+#file-steps:empty { display: none; }

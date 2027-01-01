@@ -104,7 +104,7 @@ The repo ships a built `dist/` and `vendor/`, so no build is needed.
 2. Enable **Developer mode** (top right)
 3. **Load unpacked** → select this folder
 
-To read local `.md` files, the popup walks you through the one Chrome switch it needs ("Allow access to file URLs").
+To read local `.md` files, the popup walks you through the one switch it needs: "Allow access to file URLs" in Chrome, or "Access local files on your computer" in Firefox 153 and later (Add-ons and themes, Skim, Permissions and data).
 
 </details>
 
@@ -129,14 +129,14 @@ curl -fsSL https://raw.githubusercontent.com/skim-md/skim/main/skills/skim-markd
 <br>
 
 - **GitHub-flavored Markdown** — tables, task lists, strikethrough, autolinks.
-- **KaTeX math** — `$inline$` and `$$block$$`, plus bare LaTeX environments (`\begin{align}…`), rendered offline. Double-click any formula to copy its LaTeX.
+- **KaTeX math** — `$inline$`, GitHub's `` $`inline`$ `` and `$$block$$`, plus bare LaTeX environments (`\begin{align}…`), rendered offline. Double-click any formula to copy its LaTeX.
 - **Syntax-highlighted code** with a copy button on every block.
 - **Mermaid diagrams** — ` ```mermaid ` fences render as diagrams, lazy-loaded so pages without them pay nothing.
 - **YAML frontmatter** rendered as a clean header card instead of raw `---` text.
 - **Auto-reload** — re-renders in place when the file changes on disk, with fallback transports and a silent failure mode so it never breaks the page.
 - **Copy for AI** — turn the whole rendered document back into clean markdown, ready to paste into your next prompt.
 - **Table of contents** sidebar with scrollspy.
-- **Light and dark themes** with six color schemes (grape, rosé, ocean, sunset, forest, mono), plus density and a zen mode that hides the sidebar. Synced across devices via `chrome.storage.sync`.
+- **Light and dark themes** with six color schemes (grape, rosé, ocean, sunset, forest, mono), plus density, a serif or sans font, plain headings if you prefer them without the `##` marks, and a zen mode that hides the sidebar. Synced across devices via `chrome.storage.sync`.
 - **Reading zoom** (opt-in).
 - **Hebrew/English bidi** — each block picks its own text direction for mixed RTL/LTR documents.
 - **Raw source view** and **copy-selection-as-markdown**.

@@ -1,6 +1,6 @@
 import { getSettings, setSetting } from '../settings.js';
-import { isFileAccessAllowed } from '../file-access-check.js';
-import { isFirefox, requestFileAccess } from '../browser-env.js';
+import { isFileAccessAllowed, needsFirefoxFileSwitch } from '../file-access-check.js';
+import { fillFirefoxFileSteps, isFirefox, requestFileAccess } from '../browser-env.js';
 import { STORE_REVIEW_URL } from '../store.js';
 import { openClipboardViewer } from '../clipboard/open-clipboard.js';
 
@@ -63,7 +63,11 @@ async function init() {
 
     if (!allowed && !(await hasRenderedFileTab())) {
       $('file-cta').hidden = false;
-      if (firefox) {
+      if (await needsFirefoxFileSwitch()) {
+        $('file-cta-msg').innerHTML = 'To read <code>.md</code> files from your computer, Firefox needs one switch flipped:';
+        fillFirefoxFileSteps($('file-cta').querySelector('ol'));
+        $('open-settings').hidden = true;
+      } else if (firefox) {
         // Firefox: file access is a permission the reader grants from a prompt,
         // not a switch on a settings page.
         $('file-cta-msg').innerHTML = 'To read <code>.md</code> files from your computer, Firefox needs your OK once.';
@@ -88,6 +92,8 @@ async function init() {
     // in the popup; the options page (same script) still binds the full set.
     bind('theme', settings.theme, 'change', (e) => { setSetting('theme', e.target.value); applyTheme(e.target.value); });
     bind('scheme', settings.scheme, 'change', (e) => setSetting('scheme', e.target.value));
+    bind('font', settings.font, 'change', (e) => setSetting('font', e.target.value));
+    bind('headings', settings.headings, 'change', (e) => setSetting('headings', e.target.value));
     bind('zoom', settings.readingZoom, 'change', (e) => setSetting('readingZoom', Number(e.target.value)));
     bind('print-margin', settings.printMargin, 'change', (e) => setSetting('printMargin', e.target.value));
     bind('autoreload', settings.autoReload, 'change', (e) => setSetting('autoReload', e.target.checked));

@@ -939,7 +939,7 @@ test('settings: migrateLocalSettings moves the beta\'s real legacy keys (glow-md
   const data = installFakeChromeStorage();
   localStorage.setItem('glow-md-theme', 'light');
   localStorage.setItem('glow-md-density', 'big');
-  await migrateLocalSettings();
+  await migrateLocalSettings('file:');
   assert.equal(data.theme, 'light');
   assert.equal(data.density, 'big');
   assert.equal(localStorage.getItem('glow-md-theme'), null);
@@ -950,7 +950,7 @@ test('settings: migrateLocalSettings also moves skim-md-* localStorage once', as
   const data = installFakeChromeStorage();
   localStorage.setItem('skim-md-theme', 'light');
   localStorage.setItem('skim-md-density', 'big');
-  await migrateLocalSettings();
+  await migrateLocalSettings('file:');
   assert.equal(data.theme, 'light');
   assert.equal(data.density, 'big');
   assert.equal(localStorage.getItem('skim-md-theme'), null);
@@ -961,7 +961,7 @@ test('settings: migrateLocalSettings prefers glow-md-* over skim-md-* when both 
   const data = installFakeChromeStorage();
   localStorage.setItem('glow-md-theme', 'light');
   localStorage.setItem('skim-md-theme', 'dark');
-  await migrateLocalSettings();
+  await migrateLocalSettings('file:');
   assert.equal(data.theme, 'light', 'the true legacy (glow-md-*) key should win');
   assert.equal(localStorage.getItem('glow-md-theme'), null);
   assert.equal(localStorage.getItem('skim-md-theme'), null);
@@ -970,7 +970,7 @@ test('settings: migrateLocalSettings prefers glow-md-* over skim-md-* when both 
 test('settings: migration never clobbers existing sync values', async () => {
   const data = installFakeChromeStorage({ theme: 'dark' });
   localStorage.setItem('glow-md-theme', 'light');
-  await migrateLocalSettings();
+  await migrateLocalSettings('file:');
   assert.equal(data.theme, 'dark');
   localStorage.removeItem('glow-md-theme');
 });
@@ -2264,4 +2264,149 @@ test('list items that open with a block are tagged so the bullet is not stranded
   // Items that open with a code block or a quote.
   assert.match(renderMarkdown('* ```\n  x\n  ```\n'), /<li class="skim-li-block"><pre/);
   assert.match(renderMarkdown('* > quote\n'), /<li class="skim-li-block"><blockquote/);
+});
+
+// --- GitHub inline math: $`...`$ -----------------------------------------
+test('GitHub math: $`...`$ renders like $...$', () => {
+  const html = renderMarkdown('A fraction $`\\frac{1}{k}`$ here.');
+  assert.match(html, /skim-math-inline/);
+  assert.doesNotMatch(html, /\$|<code>/);
+  const { math } = protectMath('$`a_1`$ and $`b`$-$`c|d`$, then $x$.');
+  assert.deepEqual(math.map((m) => m.source), ['a_1', 'b', 'c|d', 'x']);
+});
+
+test('GitHub math: code next to dollars that are not its own stays code', () => {
+  for (const src of ['`$`x`$`', 'cost $5 `code` $6', 'US$`x`$', '\\$`x`$', '$`x`$5', '$` `$', '$\n```\nx\n```\n$']) {
+    assert.equal(protectMath(src).math.length, 0, src);
+    assert.equal(protectMath(src).text, src);
+  }
+  // The dollars around `code` close and open other formulas.
+  assert.deepEqual(protectMath('$f(x)$`code`$g(y)$').math.map((m) => m.source), ['f(x)', 'g(y)']);
+});
+
+// --- a document stays inside its article ---------------------------------
+const { isContentClass } = await import('../src/render.js');
+
+test('sanitize: a <style> inside inline svg is dropped, the drawing stays', () => {
+  const html = renderMarkdown('<svg><style>.skim-toolbar{display:none}</style><rect width="4"></rect></svg>');
+  assert.doesNotMatch(html, /<style|skim-toolbar/);
+  assert.match(html, /<rect/);
+});
+
+test('sanitize: a document cannot wear the classes of Skim controls', () => {
+  const html = renderMarkdown('<div class="skim-toolbar SKIM-lightbox note skim-alert">x</div>\n\n<p class="skim-toast">y</p>');
+  assert.match(html, /<div class="note skim-alert">/);
+  assert.match(html, /<p>y<\/p>/);
+});
+
+test('sanitize: every class render.js emits is on the content list', async () => {
+  const src = (await readFile(new URL('../src/render.js', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
+  const emitted = new Set([...src.matchAll(/(?:class="|cls = [^;]*?'|\? ')((?:skim-[a-z-]+ ?)+)/g)].flatMap((m) => m[1].trim().split(' ')));
+  assert.ok(emitted.size >= 8, [...emitted].join());
+  for (const c of emitted) assert.ok(isContentClass(c.replace(/-$/, '')), c);
+  const html = renderMarkdown('> [!NOTE]\n> hi\n\n```mermaid\ngraph TD\n```\n\n- a\n\n- b\n\n$$x$$\n');
+  for (const c of ['skim-alert-note', 'skim-alert-title', 'skim-alert-icon', 'skim-mermaid-src', 'skim-li-para', 'skim-math-display']) {
+    assert.ok(html.includes(c), c);
+  }
+});
+
+test('sanitize: inline styles cannot pin a box to the window', () => {
+  const style = (css) => {
+    const el = document.createElement('div');
+    el.innerHTML = renderMarkdown(`<div style="${css}">x</div>`);
+    return el.firstElementChild.style;
+  };
+  for (const css of ['position:fixed', 'position:sticky', 'position:fixed!important', 'POSITION:Fixed', 'pos\\69tion:fixed', '--p:fixed;position:var(--p)']) {
+    const s = style(`${css};color:red`);
+    assert.equal(s.position, '', css);
+    assert.equal(s.color, 'red', css);
+  }
+  assert.equal(style('position:absolute;left:3px').position, 'absolute');
+});
+
+test('the article is a stacking context below the table of contents', async () => {
+  const css = await readFile(new URL('../src/skim.css', import.meta.url), 'utf8');
+  assert.match(css, /\n\.skim-main \{[^}]*isolation: isolate/);
+  assert.match(css, /\n\.skim-toc \{[^}]*z-index: 1/);
+});
+
+test('math macros live as long as their document', () => {
+  assert.match(renderMarkdown('$\\gdef\\skimT{42}$ and $\\skimT$'), /mord">42|mord">4<\/span><span class="mord">2/);
+  assert.doesNotMatch(renderMarkdown('$\\skimT$'), /mord">42|mord">4</);
+});
+
+test('settings: a website cannot plant settings through its localStorage', async () => {
+  const data = installFakeChromeStorage();
+  localStorage.setItem('glow-md-theme', 'light');
+  await migrateLocalSettings('https:');
+  assert.deepEqual(data, {});
+  assert.equal(localStorage.getItem('glow-md-theme'), 'light', 'the page keeps its own storage');
+  localStorage.removeItem('glow-md-theme');
+});
+
+test('code: long unlabelled blocks are still highlighted, very long ones are plain', () => {
+  const block = (n, lang = '') => renderMarkdown('```' + lang + '\n' + 'const a = "b";\n'.repeat(n) + '```\n');
+  assert.match(block(2000), /hljs-/);           // 30k chars: language guessed from the start
+  assert.doesNotMatch(block(20000, 'js'), /hljs-/); // 300k chars
+});
+
+// --- font and heading style ----------------------------------------------
+test('font and headings: only the non-default choice is marked on <html>', async () => {
+  const { applyFont, applyHeadings } = await import('../src/ui.js');
+  const root = document.documentElement;
+  applyFont('sans'); applyHeadings('plain');
+  assert.ok(root.hasAttribute('data-skim-sans') && root.hasAttribute('data-skim-plain-headings'));
+  applyFont('serif'); applyHeadings('glow');
+  assert.ok(!root.hasAttribute('data-skim-sans') && !root.hasAttribute('data-skim-plain-headings'));
+});
+
+// --- HTML export -----------------------------------------------------------
+test('export: the page carries a CSP, no referrer, and the font and heading choice', async () => {
+  const { buildStandaloneHtml } = await import('../src/export-html.js');
+  const realFetch = globalThis.fetch;
+  globalThis.chrome = { runtime: { getURL: (p) => `chrome-extension://x/${p}` } };
+  globalThis.fetch = async () => ({ ok: true, text: async () => '' });
+  document.documentElement.setAttribute('data-skim-sans', '');
+  try {
+    const html = await buildStandaloneHtml(document.createElement('article'));
+    const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /img-src \*/);
+    assert.doesNotMatch(csp, /script-src/);
+    assert.match(html, /name="referrer" content="no-referrer"/);
+    assert.match(html, /<html[^>]* data-skim-sans/);
+    assert.doesNotMatch(html, /<html[^>]* data-skim-plain-headings/);
+  } finally {
+    globalThis.fetch = realFetch;
+    document.documentElement.removeAttribute('data-skim-sans');
+  }
+});
+
+// --- Firefox ---------------------------------------------------------------
+const { needsFirefoxFileSwitch } = await import('../src/file-access-check.js');
+const yes = async () => true;
+const no = async () => false;
+
+test('file access: Firefox 153+ needs the switch, whatever the host permission says', async () => {
+  const version = async () => 161;
+  assert.equal(await isFileAccessAllowed({ api: no, perm: yes, probe: yes, version }), false);
+  assert.equal(await isFileAccessAllowed({ api: yes, perm: no, probe: no, version }), false);
+  assert.equal(await isFileAccessAllowed({ api: yes, perm: yes, probe: no, version }), true);
+  assert.equal(await needsFirefoxFileSwitch({ api: no, version }), true);
+  assert.equal(await needsFirefoxFileSwitch({ api: yes, version }), false);
+});
+
+test('file access: older Firefox and Chrome go by the host permission as before', async () => {
+  for (const v of [0, 152]) {
+    const version = async () => v;
+    assert.equal(await isFileAccessAllowed({ api: no, perm: yes, probe: no, version }), true);
+    assert.equal(await needsFirefoxFileSwitch({ api: no, version }), false);
+  }
+});
+
+test('the built bundles never evaluate a string as code (extension CSP)', async () => {
+  for (const name of ['content', 'mermaid', 'onboarding', 'folder']) {
+    const js = await readFile(new URL(`../dist/${name}.bundle.js`, import.meta.url), 'utf8');
+    assert.doesNotMatch(js, /(?<![\w$.])(?:Function|eval)\(/, name);
+  }
 });

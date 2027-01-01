@@ -5,7 +5,7 @@
 // rendering is still done by window.print() -> "Save as PDF", which is the only
 // reliable way to produce a PDF from a content script.
 import { setSetting } from './settings.js';
-import { applyPrintMargin } from './ui.js';
+import { applyPrintMargin, setTocLinkContent } from './ui.js';
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -14,20 +14,6 @@ function el(tag, props = {}, children = []) {
     node.append(c instanceof Node ? c : document.createTextNode(c));
   }
   return node;
-}
-
-// Append a heading's content to a node. Headings containing rendered KaTeX get
-// their math cloned in (nested <a> unwrapped, since a link can't hold a link);
-// the common math-free case stays plain text.
-function appendHeadingContent(node, h) {
-  if (h.html && h.html.includes('skim-math')) {
-    const tmp = el('span');
-    tmp.innerHTML = h.html;
-    tmp.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
-    node.append(...tmp.childNodes);
-  } else {
-    node.append(document.createTextNode(h.text));
-  }
 }
 
 // Hierarchical section numbers ("1", "1.1", "1.2.1", …) aligned with the
@@ -81,7 +67,7 @@ function buildCover(headings, numbers) {
       // text already starts with "5.", and the entry stays left-aligned.
       if (numbers[i]) link.append(el('span', { className: 'skim-print-toc-num', textContent: numbers[i] }));
       const text = el('span', { className: 'skim-print-toc-text' });
-      appendHeadingContent(text, h);
+      setTocLinkContent(text, h);
       link.append(text);
       list.append(el('li', { className: 'skim-print-toc-item' }, link));
     });

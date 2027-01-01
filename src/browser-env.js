@@ -2,9 +2,9 @@
 //
 // Chrome-family browsers (Chrome, Edge, Brave, Opera, Vivaldi, Arc) share one
 // build and one store. Firefox runs the same code with two differences that
-// matter to Skim: it has no "Allow access to file URLs" switch (file access is
-// an ordinary host permission the reader can grant from a button), and its
-// store is addons.mozilla.org.
+// matter to Skim: local files need a host permission the reader can grant from
+// a button and, since Firefox 153, a switch in the add-on manager as well (see
+// file-access-check.js), and its store is addons.mozilla.org.
 
 export function isFirefox() {
   try {
@@ -12,6 +12,27 @@ export function isFirefox() {
   } catch {
     return false;
   }
+}
+
+// The way to Firefox's local-files switch. Extensions may not open about:addons,
+// so all we can do is describe it. `list` is the <ol> to fill.
+export function fillFirefoxFileSteps(list) {
+  const key = /mac/i.test(navigator.platform) ? '⌘⇧A' : 'Ctrl+Shift+A';
+  const steps = [
+    ['Open ', 'Add-ons and themes', ` from the Firefox menu (${key})`],
+    ['Click ', 'Skim', ', then the ', 'Permissions and data', ' tab'],
+    ['Turn on ', 'Access local files on your computer'],
+  ];
+  list.replaceChildren(...steps.map((parts) => {
+    const li = document.createElement('li');
+    parts.forEach((text, i) => {
+      if (i % 2 === 0) { li.append(text); return; }
+      const strong = document.createElement('strong');
+      strong.textContent = text;
+      li.append(strong);
+    });
+    return li;
+  }));
 }
 
 const FILE_ORIGINS = { origins: ['file:///*'] };

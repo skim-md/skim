@@ -1,7 +1,7 @@
 // Table enhancement: density-aware wrapping, breakout sizing, sorting,
 // sticky header, and copy-as-TSV. Pure helpers are exported for unit tests;
 // the DOM pass `enhanceTables` is called from main.js after render.
-import { copyText } from './ui.js';
+import { copyText, signalSuccess } from './ui.js';
 
 // Parse a cell string to a number, stripping whitespace, currency symbols,
 // a trailing percent sign, and thousands separators. Returns null when the
@@ -233,7 +233,7 @@ function addCopyButton(wrap, table) {
   btn.className = 'skim-copy-btn skim-table-copy';
   btn.type = 'button';
   btn.textContent = '📋 Copy';
-  btn.addEventListener('click', () => copyText(serializeTable(table), btn, '✅ Copied'));
+  btn.addEventListener('click', () => copyText(serializeTable(table), btn, '✅ Copied').then(signalSuccess));
   wrap.appendChild(btn);
 }
 

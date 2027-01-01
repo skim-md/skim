@@ -153,13 +153,23 @@ function setupScrollSpy(article, headings, linkById, toc) {
 
 export async function copyText(text, button, okLabel) {
   const original = button.textContent;
+  let ok = true;
   try {
     await navigator.clipboard.writeText(text);
     button.textContent = okLabel;
   } catch {
     button.textContent = 'Failed';
+    ok = false;
   }
   setTimeout(() => { button.textContent = original; }, 1200);
+  return ok;
+}
+
+// Tell the page something just worked (the review nudge waits for moments
+// like this rather than interrupting reading).
+export function signalSuccess(ok = true) {
+  if (!ok) return;
+  try { document.dispatchEvent(new document.defaultView.Event('skim:success')); } catch { /* no DOM events here */ }
 }
 
 // Add a hover "Copy" button to each code block.
@@ -168,7 +178,7 @@ export function addCopyCodeButtons(article) {
     const code = pre.querySelector('code');
     if (!code) return;
     const btn = el('button', { className: 'skim-copy-btn', textContent: '📋 Copy', type: 'button' });
-    btn.addEventListener('click', () => copyText(code.textContent, btn, '✅ Copied'));
+    btn.addEventListener('click', () => copyText(code.textContent, btn, '✅ Copied').then(signalSuccess));
     pre.append(btn);
   });
 }
@@ -186,6 +196,7 @@ export function enableMathCopy(article) {
       try {
         await navigator.clipboard.writeText(source);
         flashToast('Copied LaTeX');
+        signalSuccess();
       } catch {
         flashToast('Copy failed');
       }
@@ -447,7 +458,7 @@ export function buildFolderButton() {
 // Copy the whole document's markdown source — one click to feed an LLM.
 export function buildCopySourceButton(getSource) {
   const btn = el('button', { className: 'skim-copy-source', type: 'button', textContent: '🤖 Copy for AI' });
-  btn.addEventListener('click', () => copyText(getSource(), btn, '✅ Copied'));
+  btn.addEventListener('click', () => copyText(getSource(), btn, '✅ Copied').then(signalSuccess));
   return btn;
 }
 

@@ -2,27 +2,31 @@
 // Store or addons.mozilla.org, whichever this browser installs from).
 //
 // Etiquette, so it never reads as nagging:
-//   * Earned, not scheduled. Nothing shows until the reader has rendered a dozen
-//     documents across at least a few days: proof they actually use Skim.
+//   * Earned, not scheduled. Nothing shows until the reader has rendered a few
+//     documents on more than one day: proof they actually use Skim.
 //   * Asked at a good moment. Right after something worked (a PDF or HTML
-//     export, a finished quiz: the page fires 'skim:success'), or else after
-//     ~25 s of the tab being visible. Never on arrival.
+//     export, a finished quiz, a copied code block / LaTeX / "Copy for AI": the
+//     page fires 'skim:success'), or else after ~20 s of the tab being visible.
+//     Never on arrival.
 //   * Never modal, never focus-stealing. A corner card; reading continues.
-//   * Every answer is final or long-lived. "Rate" and the close mark done for
-//     good (synced across devices). "Later" (or ignoring it) snoozes for weeks
-//     AND dozens more renders. At most 3 showings per install, ever.
+//   * "Rate" marks done for good (synced across devices). "Later" or the close
+//     mark snooze for two weeks AND 15 more renders. A card that folds away
+//     unanswered was probably never seen, so it comes back after a couple of
+//     days. At most 6 showings per install, ever.
 //   * Auto-reload re-renders do not count as uses; one page load = one render.
 import { STORE_REVIEW_URL, ISSUES_URL } from './store.js';
 
 export const NUDGE = {
-  minRenders: 8,                        // documents rendered before the first ask
-  minAgeMs: 3 * 24 * 3600 * 1000,       // ... and at least 3 days since the first render
-  delayMs: 25 * 1000,                   // visible reading time before the card appears
+  minRenders: 4,                        // documents rendered before the first ask
+  minAgeMs: 1 * 24 * 3600 * 1000,       // ... and at least a day since the first render
+  delayMs: 20 * 1000,                   // visible reading time before the card appears
   successDelayMs: 1500,                 // ... or this long after a 'skim:success'
-  autoHideMs: 30 * 1000,                // ignored card folds itself away (= "Later")
-  snoozeMs: 45 * 24 * 3600 * 1000,      // "Later": no ask for 45 days ...
-  snoozeRenders: 40,                    // ... and 40 more renders, whichever is later
-  maxShown: 3,                          // lifetime cap on showings
+  autoHideMs: 60 * 1000,                // unanswered card folds itself away
+  snoozeMs: 14 * 24 * 3600 * 1000,      // "Later" / close: no ask for 14 days ...
+  snoozeRenders: 15,                    // ... and 15 more renders, whichever is later
+  ignoredMs: 2 * 24 * 3600 * 1000,      // folded away unanswered: back after 2 days ...
+  ignoredRenders: 3,                    // ... and 3 more renders
+  maxShown: 6,                          // lifetime cap on showings
 };
 
 const KEY = 'reviewNudge';      // chrome.storage.local (per device: counters)
@@ -30,8 +34,20 @@ const DONE_KEY = 'reviewDone';  // chrome.storage.sync (across devices: never ag
 
 export const EMPTY_STATE = Object.freeze({
   renders: 0, firstRender: 0, shown: 0, lastShown: 0,
-  snoozeUntil: 0, snoozeRenders: 0, done: false,
+  snoozeUntil: 0, snoozeRenders: 0, done: false, v: 2,
 });
+
+// 2.5.0 snoozed "Later" and unanswered cards for 45 days and 40 renders.
+// Bring those readers onto the current, shorter snooze (counted from when
+// they last saw the card). A permanent "done" is left alone.
+export function migrate(state) {
+  const s = { ...state };
+  if (s.v === 2) return s;
+  if (s.snoozeUntil && s.lastShown) s.snoozeUntil = Math.min(s.snoozeUntil, s.lastShown + NUDGE.snoozeMs);
+  s.snoozeRenders = 0;
+  s.v = 2;
+  return s;
+}
 
 // --- pure logic (unit-tested) -------------------------------------------
 
@@ -62,6 +78,19 @@ export function markSnoozed(state, now) {
   return { ...s, snoozeUntil: now + NUDGE.snoozeMs, snoozeRenders: s.renders + NUDGE.snoozeRenders };
 }
 
+// The card folded away with no answer: most likely nobody looked at it.
+export function markIgnored(state, now) {
+  const s = { ...EMPTY_STATE, ...state };
+  return { ...s, snoozeUntil: now + NUDGE.ignoredMs, snoozeRenders: s.renders + NUDGE.ignoredRenders };
+}
+
+// What each answer does to the stored state.
+export function applyAnswer(state, kind, now) {
+  if (kind === 'rate') return markDone(state);
+  if (kind === 'ignored') return markIgnored(state, now);
+  return markSnoozed(state, now);
+}
+
 export function markDone(state) {
   return { ...EMPTY_STATE, ...state, done: true };
 }
@@ -77,7 +106,7 @@ async function loadState() {
     chrome.storage.local.get(KEY),
     hasSync() ? chrome.storage.sync.get(DONE_KEY).catch(() => ({})) : {},
   ]);
-  const s = { ...EMPTY_STATE, ...(local || {}) };
+  const s = { ...EMPTY_STATE, ...migrate({ v: 1, ...(local || {}) }) };
   if (sync?.[DONE_KEY]) s.done = true;
   return s;
 }
@@ -97,7 +126,9 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-// Build the card. `onAnswer(kind)` is called once with 'rate' | 'later' | 'never'.
+// Build the card. `onAnswer(kind)` is called once with 'rate' | 'later' | 'ignored'.
+// The close mark is "not now", not "never": people close cards to get them out
+// of the way, and the lifetime cap already bounds how often this can appear.
 // "Something wrong?" opens a new GitHub issue and counts as 'later': the reader
 // may well want to rate once it is fixed. It sits beside Rate, never instead of
 // it, so nobody is steered away from the store.
@@ -113,13 +144,13 @@ export function buildReviewCard(renders, onAnswer) {
     onAnswer(kind);
   };
 
-  const close = el('button', { className: 'skim-review-close', type: 'button', title: "Don't ask again", textContent: '×' });
-  close.setAttribute('aria-label', "Don't ask again");
-  close.addEventListener('click', () => answer('never'));
+  const close = el('button', { className: 'skim-review-close', type: 'button', title: 'Not now', textContent: '×' });
+  close.setAttribute('aria-label', 'Not now');
+  close.addEventListener('click', () => answer('later'));
 
   const text = el('p', { className: 'skim-review-text' }, [
     el('strong', { textContent: `${renders} documents` }),
-    ' read with Skim. If it has been useful, a rating takes ten seconds and helps others find it.',
+    ' read with Skim. It is free and ad-free, so ratings are how others find it. Would you leave one? It takes ten seconds.',
   ]);
 
   const rate = el('a', {
@@ -188,11 +219,11 @@ export async function setupReviewNudge() {
     const card = buildReviewCard(state.renders, async (kind) => {
       clearTimeout(autoHide);
       const fresh = await loadState();
-      await saveState(kind === 'later' ? markSnoozed(fresh, Date.now()) : markDone(fresh));
+      await saveState(applyAnswer(fresh, kind, Date.now()));
     });
     document.body.append(card);
     requestAnimationFrame(() => card.classList.add('show'));
-    const autoHide = setTimeout(() => card.skimAnswer('later'), NUDGE.autoHideMs);
+    const autoHide = setTimeout(() => card.skimAnswer('ignored'), NUDGE.autoHideMs);
   } catch (e) {
     console.warn('Skim: review nudge skipped', e);
   }

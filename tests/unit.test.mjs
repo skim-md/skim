@@ -2185,43 +2185,64 @@ test('applyBidi isolates a Hebrew parenthetical inside English prose', () => {
 const nudge = await import('../src/review-nudge.js');
 const DAY = 24 * 3600 * 1000;
 
-test('review nudge: silent until 8 renders spread over a few days', () => {
+test('review nudge: silent until 4 renders on more than one day', () => {
   const t0 = 1_000_000;
   let s = { ...nudge.EMPTY_STATE };
   for (let i = 0; i < 30; i++) s = nudge.recordRender(s, t0 + i);
   assert.equal(s.renders, 30);
   assert.equal(s.firstRender, t0);
-  // Plenty of renders, but all today: still too early.
-  assert.equal(nudge.shouldOffer(s, t0 + DAY), false);
-  assert.equal(nudge.shouldOffer(s, t0 + 4 * DAY), true);
+  // Plenty of renders, but all within the first day: still too early.
+  assert.equal(nudge.shouldOffer(s, t0 + DAY / 2), false);
+  assert.equal(nudge.shouldOffer(s, t0 + DAY + 1), true);
   // Old install, too few renders: also no.
   let few = { ...nudge.EMPTY_STATE };
-  for (let i = 0; i < 5; i++) few = nudge.recordRender(few, t0);
-  assert.equal(nudge.shouldOffer(few, t0 + 30 * DAY), false);
   for (let i = 0; i < 3; i++) few = nudge.recordRender(few, t0);
+  assert.equal(nudge.shouldOffer(few, t0 + 30 * DAY), false);
+  few = nudge.recordRender(few, t0);
   assert.equal(nudge.shouldOffer(few, t0 + 30 * DAY), true);
 });
 
-test('review nudge: "later" snoozes by both time and renders; done is forever; 3 showings max', () => {
+test('review nudge: "later" snoozes by both time and renders; ignored comes back soon; done is forever; 6 showings max', () => {
   const t0 = 1_000_000;
   let s = { ...nudge.EMPTY_STATE };
   for (let i = 0; i < 12; i++) s = nudge.recordRender(s, t0);
   const t1 = t0 + 10 * DAY;
   assert.equal(nudge.shouldOffer(s, t1), true);
-  s = nudge.markSnoozed(nudge.markShown(s, t1), t1);
+  s = nudge.applyAnswer(nudge.markShown(s, t1), 'later', t1);
   assert.equal(s.shown, 1);
-  // 45 days later but only a handful more renders: still snoozed.
+  // 15 days later but only a handful more renders: still snoozed.
   for (let i = 0; i < 5; i++) s = nudge.recordRender(s, t1);
-  assert.equal(nudge.shouldOffer(s, t1 + 50 * DAY), false);
+  assert.equal(nudge.shouldOffer(s, t1 + 15 * DAY), false);
   // Enough renders but not enough time: still snoozed.
-  for (let i = 0; i < 40; i++) s = nudge.recordRender(s, t1);
+  for (let i = 0; i < 10; i++) s = nudge.recordRender(s, t1);
   assert.equal(nudge.shouldOffer(s, t1 + 10 * DAY), false);
-  assert.equal(nudge.shouldOffer(s, t1 + 50 * DAY), true);
+  assert.equal(nudge.shouldOffer(s, t1 + 15 * DAY), true);
+  // A card that folded away unanswered returns after 2 days and 3 renders.
+  const t2 = t1 + 15 * DAY;
+  s = nudge.applyAnswer(nudge.markShown(s, t2), 'ignored', t2);
+  assert.equal(nudge.shouldOffer(s, t2 + 3 * DAY), false);
+  for (let i = 0; i < 3; i++) s = nudge.recordRender(s, t2);
+  assert.equal(nudge.shouldOffer(s, t2 + DAY), false);
+  assert.equal(nudge.shouldOffer(s, t2 + 3 * DAY), true);
   // Lifetime cap.
-  s = nudge.markShown(nudge.markShown(s, t1), t1);
-  assert.equal(nudge.shouldOffer(s, t1 + 50 * DAY), false);
-  // Done wins over everything.
-  assert.equal(nudge.shouldOffer(nudge.markDone({ ...nudge.EMPTY_STATE, renders: 99, firstRender: 1 }), t1 + 999 * DAY), false);
+  for (let i = 0; i < 4; i++) s = nudge.markShown(s, t2);
+  assert.equal(s.shown, 6);
+  assert.equal(nudge.shouldOffer(s, t2 + 99 * DAY), false);
+  // Rating wins over everything.
+  assert.equal(nudge.shouldOffer(nudge.applyAnswer({ ...nudge.EMPTY_STATE, renders: 99, firstRender: 1 }, 'rate', t1), t1 + 999 * DAY), false);
+});
+
+test('review nudge: 2.5.0 snoozes are cut to the current length; done is kept', () => {
+  const shownAt = 1_000_000;
+  const old = { renders: 20, firstRender: 1, shown: 1, lastShown: shownAt, snoozeUntil: shownAt + 45 * DAY, snoozeRenders: 60, done: false };
+  const m = nudge.migrate({ v: 1, ...old });
+  assert.equal(m.snoozeUntil, shownAt + nudge.NUDGE.snoozeMs);
+  assert.equal(m.snoozeRenders, 0);
+  assert.deepEqual(nudge.migrate(m), m); // runs once
+  assert.equal(nudge.migrate({ v: 1, ...old, done: true }).done, true);
+  const fresh = nudge.migrate({ v: 1 });
+  assert.equal(fresh.snoozeRenders, 0);
+  assert.equal(fresh.snoozeUntil, undefined);
 });
 
 test('review nudge: card answers exactly once and links to the store reviews page', () => {
@@ -2235,6 +2256,11 @@ test('review nudge: card answers exactly once and links to the store reviews pag
   card.querySelector('.skim-review-close').click();
   card.skimAnswer('rate');
   assert.deepEqual(answers, ['later']);
+  // The close mark is "not now", never a permanent opt-out.
+  const answers2 = [];
+  const card2 = nudge.buildReviewCard(5, (k) => answers2.push(k));
+  card2.querySelector('.skim-review-close').click();
+  assert.deepEqual(answers2, ['later']);
   card.remove();
 });
 
@@ -2408,5 +2434,28 @@ test('the built bundles never evaluate a string as code (extension CSP)', async 
   for (const name of ['content', 'mermaid', 'onboarding', 'folder']) {
     const js = await readFile(new URL(`../dist/${name}.bundle.js`, import.meta.url), 'utf8');
     assert.doesNotMatch(js, /(?<![\w$.])(?:Function|eval)\(/, name);
+  }
+});
+
+test('source: local files are read by the background in Chrome, by the page script in Firefox', async () => {
+  const { fetchSourceBytes } = await import('../src/source.js');
+  const prevChrome = globalThis.chrome;
+  const prevFetch = globalThis.fetch;
+  const read = async (scheme) => {
+    const used = [];
+    globalThis.chrome = { runtime: {
+      getURL: (p) => `${scheme}://x/${p}`,
+      sendMessage: async () => { used.push('relay'); return { ok: true, b64: btoa('hi') }; },
+    } };
+    globalThis.fetch = async () => { used.push('page'); return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(2) }; };
+    await fetchSourceBytes('file:///tmp/a.md');
+    return used;
+  };
+  try {
+    assert.deepEqual(await read('chrome-extension'), ['relay']);
+    assert.deepEqual(await read('moz-extension'), ['page']);
+  } finally {
+    globalThis.chrome = prevChrome;
+    globalThis.fetch = prevFetch;
   }
 });

@@ -7,7 +7,11 @@
 // manifest declares host_permissions on file:///* and the user has enabled
 // "Allow access to file URLs" (the same toggle that let us inject at all).
 // This is the same architecture simov/markdown-viewer and md-reader use.
-// http(s) keeps the cheap in-page transports first. null = unreadable.
+// Firefox is the other way round: there only the content script may read local
+// files, never the background. http(s) keeps the cheap in-page transports first.
+// null = unreadable.
+import { isFirefox } from './browser-env.js';
+
 function b64ToBuffer(b64) {
   const bin = atob(b64);
   const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -27,7 +31,7 @@ async function relayFetch(url) {
 }
 
 export async function fetchSourceBytes(url = location.href) {
-  if (isFileUrl(url)) return relayFetch(url);
+  if (isFileUrl(url) && !isFirefox()) return relayFetch(url);
   try {
     const res = await fetch(url, { cache: 'no-store' });
     if (res.ok || res.status === 0) return await res.arrayBuffer();
